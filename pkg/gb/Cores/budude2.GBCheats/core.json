@@ -2,13 +2,15 @@
   "core": {
     "magic": "APF_VER_1",
     "metadata": {
-      "platform_ids": ["gb"],
-      "shortname": "GB",
-      "description": "Game Boy",
+      "platform_ids": [
+        "gb"
+      ],
+      "shortname": "GBCheats",
+      "description": "Game Boy (cheats mod)",
       "author": "budude2",
       "url": "https://github.com/budude2/openfpga-GBC",
-      "version": "1.4.0",
-      "date_release": "2026-04-12"
+      "version": "1.4.0-cheats.1",
+      "date_release": "2026-12-05"
     },
     "framework": {
       "target_product": "Analogue Pocket",

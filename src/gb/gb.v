@@ -39,6 +39,11 @@ module gb (
 	output cart_wr,
 	input [7:0] cart_do,
 	output [7:0] cart_di,
+
+	// Cheats (MiSTer .gg codes, see cheat_lookup.sv)
+	input         gg_reset,
+	input         gg_en,
+	input [128:0] gg_code,
 	input  cart_oe,
 	input  cart_wait_n,
 
@@ -251,7 +256,7 @@ reg[7:0] FF74;
 reg[2:0] FF75;
 
 // http://gameboy.mongenel.com/dmg/asmmemmap.html
-wire [7:0] cpu_di = 
+wire [7:0] cpu_di_raw = 
 		irq_ack?irq_vec:
 		sel_if?{3'b111, if_r}:  // interrupt flag register
 		sel_rp?8'h02:
@@ -279,6 +284,24 @@ wire [7:0] cpu_di =
 		sel_FF75?{1'b1,FF75, 4'b1111}: // unused register, bits 4-6 read/write
         sel_FF50?{6'b0, fast_boot_en, boot_gba_en}: // MiSTer special instruction register 
 		8'hff;
+
+// Cheat codes: replace the byte the CPU reads at a matching address
+wire       genie_ovr;
+wire [7:0] genie_data;
+
+CODES_RAM #(.ADDR_WIDTH(16), .DATA_WIDTH(8), .INDEX_W(11)) codes (
+	.clk        ( clk_sys    ),
+	.reset      ( gg_reset   ),
+	.enable     ( gg_en      ),
+	.addr_in    ( cpu_addr   ),
+	.data_in    ( cpu_di_raw ),
+	.code       ( gg_code    ),
+	.available  (            ),
+	.genie_ovr  ( genie_ovr  ),
+	.genie_data ( genie_data )
+);
+
+wire [7:0] cpu_di = genie_ovr ? genie_data : cpu_di_raw;
 
 wire cpu_wr_n;
 wire cpu_rd_n;

@@ -474,6 +474,12 @@ end
 
 reg [31:0] boot_settings = 32'h0;
 reg [31:0] run_settings  = 32'h0;
+
+// Cheats
+// cheat_mode[0]: cheats on. cheat_mode[1]: use the per-cheat switches (per-game menu),
+// otherwise every code in the loaded file is active.
+reg [1:0]  cheat_mode     = 0;
+reg [15:0] cheat_switches = 0;
 logic [31:0] int_bridge_read_data;
 
 always_ff @(posedge clk_74a) begin
@@ -484,7 +490,11 @@ always_ff @(posedge clk_74a) begin
       32'hF0000000: begin /*         RESET ONLY          */ reset_timer <= 1; end //! Reset Core Command
       32'hF1000000: begin boot_settings  <= bridge_wr_data; reset_timer <= 1; end //! System Settings
       32'hF2000000: begin run_settings   <= bridge_wr_data;                   end //! Runtime settings
+      32'h00000300: begin cheat_mode     <= bridge_wr_data[1:0];              end //! Cheats
     endcase
+
+    // 0x400-0x43C: one switch per cheat (per-game menu)
+    if (bridge_addr[31:6] == 26'h10) cheat_switches[bridge_addr[5:2]] <= bridge_wr_data[0];
   end
 
   if(bridge_rd) begin
@@ -716,6 +726,60 @@ always_comb begin
 end
 
 reg isGBC = `isgbc;
+
+//! ------------------------------------------------------------------------
+//! Cheats
+//! ------------------------------------------------------------------------
+// Cheat file loader. Matched by address (0x5xxxxxxx), not by data slot ID: at core boot APF
+// loads every slot without announcing each one, so an ID check misses the boot-time load.
+wire        cheat_wr;
+wire [27:0] cheat_addr;
+wire [7:0]  cheat_dout;
+
+data_loader #(
+  .ADDRESS_MASK_UPPER_4 ( 4'h5 )
+) cheat_loader (
+  .clk_74a              ( clk_74a               ),
+  .clk_memory           ( clk_sys               ),
+
+  .bridge_wr            ( bridge_wr             ),
+  .bridge_endian_little ( bridge_endian_little  ),
+  .bridge_addr          ( bridge_addr           ),
+  .bridge_wr_data       ( bridge_wr_data        ),
+
+  .write_en             ( cheat_wr              ),
+  .write_addr           ( cheat_addr            ),
+  .write_data           ( cheat_dout            )
+);
+
+wire [15:0] cheat_group_en = cheat_mode[1] ? cheat_switches : 16'hFFFF;
+wire [15:0] cheat_group_en_s;
+wire        cheats_enabled_s;
+
+synch_3 #(.WIDTH(17)) s_cheats ({cheat_group_en, cheat_mode[0]}, {cheat_group_en_s, cheats_enabled_s}, clk_sys);
+
+// A new ROM forgets the previous game's codes; its own cheat file loads after it
+reg cart_download_d = 0;
+always_ff @(posedge clk_sys) cart_download_d <= cart_download;
+
+wire         gg_reset;
+wire [128:0] gg_code;
+
+cheat_manager #(
+  .MAX_CODES  ( 64   ),
+  .RESET_WAIT ( 2100 )   // CODES_RAM clears 2048 entries
+) cheat_manager (
+  .clk          ( clk_sys                           ),
+  .wr           ( cheat_wr                          ),
+  .addr         ( cheat_addr                        ),
+  .din          ( cheat_dout                        ),
+  .clear        ( cart_download & ~cart_download_d  ),
+  .group_en     ( cheat_group_en_s                  ),
+  .gg_reset     ( gg_reset                          ),
+  .gg_code      ( gg_code                           ),
+  .stored_count (                                   ),
+  .active_count (                                   )
+);
 
 wire backend_cart_rd = ~cart_physical_mode & cart_rd;
 wire backend_cart_wr = ~cart_physical_mode & cart_wr;
@@ -976,6 +1040,10 @@ gb gb
   
   .clk_sys                ( clk_sys                 ),
   .ce                     ( ce_cpu                  ),   // the whole gameboy runs on 4mhnz
+
+  .gg_reset               ( gg_reset                ),
+  .gg_en                  ( cheats_enabled_s        ),
+  .gg_code                ( gg_code                 ),
   .ce_2x                  ( ce_cpu2x                ),   // ~8MHz in dualspeed mode (GBC)
   
   .isGBC                  ( isGBC                   ),
